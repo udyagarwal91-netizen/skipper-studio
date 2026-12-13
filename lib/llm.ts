@@ -1,0 +1,130 @@
+// The "thinking" steps around generation, like Scalio's pipeline:
+//  1. analyseGarment  – a vision model reads the garment photo (type, colours, logo text…)
+//  2. enhanceDirection – rewrites the user's short direction into clear art direction
+//  3. qualityCheck    – compares each result with the real garment; failures are retried once
+import { fal } from '@fal-ai/client';
+import { CATEGORIES, MODELS } from './config';
+import { isLive } from './ai';
+
+export type GarmentAnalysis = {
+  garment_type: string;
+  gender: string;
+  category: string;
+  colours: string;
+  fabric: string;
+  pattern: string;
+  logo_text: string;
+  logo_placement: string;
+  waistband: string;
+  details: string;
+  description: string;
+};
+
+export type QA = { score: number; ok: boolean; colour_match?: boolean; logo_text_match?: boolean | null; design_match?: boolean; anatomy_ok?: boolean; issues?: string; skipped?: boolean };
+
+async function ask(prompt: string, opts: { images?: string[]; system?: string; temperature?: number; maxTokens?: number } = {}): Promise<string> {
+  const r: any = await fal.subscribe(MODELS.visionEndpoint, {
+    input: {
+      model: MODELS.llm,
+      prompt,
+      system_prompt: opts.system,
+      image_urls: opts.images,
+      temperature: opts.temperature ?? 0.2,
+      max_tokens: opts.maxTokens ?? 800,
+    },
+  });
+  return String(r?.data?.output || '');
+}
+
+function parseJSON<T>(text: string): T | null {
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try {
+    return JSON.parse(m[0]) as T;
+  } catch {
+    return null;
+  }
+}
+
+const clean = (v: unknown, n = 300) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+export function emptyAnalysis(): GarmentAnalysis {
+  return { garment_type: '', gender: '', category: '', colours: '', fabric: '', pattern: '', logo_text: '', logo_placement: '', waistband: '', details: '', description: '' };
+}
+
+export function normaliseAnalysis(a: Partial<GarmentAnalysis> | null | undefined): GarmentAnalysis {
+  const out = emptyAnalysis();
+  if (!a) return out;
+  for (const k of Object.keys(out) as (keyof GarmentAnalysis)[]) out[k] = clean(a[k], k === 'description' ? 700 : 200);
+  if (!CATEGORIES.find((c) => c.id === out.category)) out.category = '';
+  return out;
+}
+
+export async function analyseGarment(imageUrl: string): Promise<GarmentAnalysis> {
+  if (!isLive()) {
+    return normaliseAnalysis({
+      garment_type: 'Demo garment (add FAL_KEY for real analysis)',
+      colours: 'navy blue',
+      fabric: 'cotton jersey',
+      logo_text: '',
+      description: 'Demo mode: in live mode a vision model describes the exact garment here: type, colours, fabric, print, logo and waistband text, seams and trims.',
+    });
+  }
+  const cats = CATEGORIES.map((c) => `'${c.id}'`).join(' | ');
+  const system =
+    'You are a senior garment merchandiser and QC inspector. You describe garments so precisely that an AI image model can reproduce them exactly. You never guess text you cannot read.';
+  const prompt = `Look at this garment photo. Return ONLY a JSON object with these keys:
+garment_type (e.g. "men's mid-rise trunk", "round-neck half-sleeve t-shirt"),
+gender ("men" | "women" | "boys" | "girls" | "unisex"),
+category (one of ${cats}),
+colours (main and secondary colours, precise names),
+fabric (likely fabric and knit/weave, finish),
+pattern (solid / stripes / print — describe the print),
+logo_text (the EXACT text printed on the garment, label or waistband, letter for letter; "" if none or unreadable),
+logo_placement (where the text/logo sits, its colour and size),
+waistband (width, colour, text/jacquard, or "" if not applicable),
+details (seams, stitching, neckline, sleeves, pockets, fly, trims, tags),
+description (one dense paragraph of 50–90 words that fully specifies the garment for exact reproduction).`;
+  const out = await ask(prompt, { images: [imageUrl], system, temperature: 0.1 });
+  return normaliseAnalysis(parseJSON<GarmentAnalysis>(out));
+}
+
+export async function enhanceDirection(direction: string, context: string): Promise<string> {
+  const d = direction.trim();
+  if (!d || !isLive()) return d;
+  try {
+    const out = await ask(
+      `Context: ${context}\nUser's direction: "${d.slice(0, 300)}"\nRewrite the direction as one or two concrete, visual sentences for an image model (pose, expression, styling, lighting, camera). Do not mention or change the garment itself. Keep it non-suggestive. Output only the sentences.`,
+      { system: 'You are an art director for Indian e-commerce fashion photography.', temperature: 0.5, maxTokens: 200 }
+    );
+    return clean(out, 400) || d;
+  } catch {
+    return d;
+  }
+}
+
+export async function qualityCheck(garmentUrl: string, outputUrl: string, a: GarmentAnalysis | null, minScore: number): Promise<QA> {
+  if (!isLive()) {
+    // DEMO_QA=fail lets you test the retry flow without an AI key
+    if (process.env.DEMO_QA === 'fail') return { score: 4, ok: false, issues: 'Demo: forced quality-check failure' };
+    return { score: 0, ok: true, skipped: true };
+  }
+  if (!/^https?:/.test(garmentUrl)) return { score: 0, ok: true, skipped: true };
+  try {
+    const expected = a?.logo_text ? `Expected text on the garment: "${a.logo_text}" (${a.logo_placement || 'see image 1'}).` : 'The garment may have no readable text.';
+    const out = await ask(
+      `Image 1 is the real garment. Image 2 is an AI catalogue photo that must show EXACTLY that garment worn by a model.
+${a?.description ? `Garment spec: ${a.description}` : ''}
+${expected}
+Judge only garment fidelity and basic realism. Return ONLY JSON:
+{"score": 1-10 (10 = indistinguishable garment), "colour_match": true/false, "logo_text_match": true/false/null (null if no text expected), "design_match": true/false (cut, print, trims, waistband), "anatomy_ok": true/false (hands, limbs, face natural), "issues": "short list of problems or ''"}`,
+      { images: [garmentUrl, outputUrl], temperature: 0, maxTokens: 300 }
+    );
+    const j = parseJSON<QA>(out);
+    if (!j || typeof j.score !== 'number') return { score: 0, ok: true, skipped: true };
+    const ok = j.score >= minScore && j.colour_match !== false && j.design_match !== false && j.logo_text_match !== false && j.anatomy_ok !== false;
+    return { ...j, issues: clean(j.issues, 240), ok };
+  } catch {
+    return { score: 0, ok: true, skipped: true };
+  }
+}

@@ -1,0 +1,134 @@
+import { NextResponse } from 'next/server';
+import { randomUUID } from 'crypto';
+import { getUser } from '@/lib/auth';
+import { q, spend, grant } from '@/lib/db';
+import { submit, photoshootPrompt, packPrompt, videoPrompt, validateLook, type Brand, type SavedModel } from '@/lib/ai';
+import { enhanceDirection, type GarmentAnalysis } from '@/lib/llm';
+import { ASPECTS, CATEGORIES, CREDITS, MODELS, PACK_VIEWS, VIDEO_MOTIONS } from '@/lib/config';
+
+export const maxDuration = 60;
+
+type Task = { label: string; endpoint: string; input: Record<string, unknown> };
+
+async function loadSavedModel(userId: number, look: string): Promise<SavedModel | null | 'missing'> {
+  if (!look.startsWith('saved:')) return null;
+  const rows = await q<any>(
+    `select m.id, m.name, m.look, m.description, j.outputs from brand_models m join jobs j on j.id=m.job_id
+     where m.id=$1 and m.user_id=$2 and j.status='done'`,
+    [Number(look.slice(6)), userId]
+  );
+  const r = rows[0];
+  if (!r?.outputs?.[0]?.url) return 'missing';
+  return { id: r.id, name: r.name, look: r.look, description: r.description, image_url: r.outputs[0].url };
+}
+
+export async function POST(req: Request) {
+  const u = await getUser();
+  if (!u) return NextResponse.json({ error: 'Not logged in' }, { status: 401 });
+  const body = await req.json().catch(() => ({}));
+  const kind = String(body.kind || '');
+  const [brand] = await q<Brand>('select brand_name, category, audience, style_notes from brands where user_id=$1', [u.id]);
+
+  // Garment (with its analysis) for photo tools; plain image for reels
+  let imageUrl = String(body.imageUrl || '');
+  let garment: GarmentAnalysis | null = null;
+  let garmentId: number | null = null;
+  if (body.garmentId) {
+    const [g] = await q<{ id: number; image_url: string; analysis: GarmentAnalysis }>('select id, image_url, analysis from garments where id=$1 and user_id=$2', [
+      Number(body.garmentId),
+      u.id,
+    ]);
+    if (!g) return NextResponse.json({ error: 'Garment not found. Upload it again.' }, { status: 400 });
+    imageUrl = g.image_url;
+    garment = g.analysis;
+    garmentId = g.id;
+  }
+  if (!imageUrl) return NextResponse.json({ error: 'Upload a garment photo first.' }, { status: 400 });
+
+  let cost = 0;
+  let reason = '';
+  const tasks: Task[] = [];
+
+  if (kind === 'photoshoot' || kind === 'pack') {
+    const category = String(body.category || garment?.category || brand?.category || '');
+    const look = String(body.look || '');
+    const saved = await loadSavedModel(u.id, look);
+    if (saved === 'missing') return NextResponse.json({ error: 'That brand model is not ready yet.' }, { status: 400 });
+    const err = validateLook(look, category, saved);
+    if (err) return NextResponse.json({ error: err }, { status: 400 });
+    const refs = saved ? [imageUrl, saved.image_url] : [imageUrl];
+    const aspect = ASPECTS.find((a) => a.id === body.aspect) || ASPECTS[0];
+    const ctx = { brand, garment, saved };
+
+    if (kind === 'photoshoot') {
+      const count = Math.min(4, Math.max(1, Number(body.count) || 1));
+      cost = count * CREDITS.photo;
+      reason = `Photoshoot × ${count}`;
+      let direction = String(body.extra || '').slice(0, 300);
+      if (body.enhance && direction) {
+        const cat = CATEGORIES.find((c) => c.id === category)?.label || '';
+        direction = await enhanceDirection(direction, `${cat}; ${garment?.garment_type || ''}; brand ${brand?.brand_name || ''}`);
+      }
+      tasks.push({
+        label: 'Photoshoot',
+        endpoint: MODELS.image,
+        input: {
+          prompt: photoshootPrompt({ look, pose: String(body.pose), scene: String(body.scene), category, direction }, ctx),
+          image_urls: refs,
+          num_images: count,
+          image_size: aspect.size,
+        },
+      });
+    } else {
+      cost = CREDITS.pack;
+      reason = 'Marketplace pack (4 views)';
+      for (const v of PACK_VIEWS)
+        tasks.push({
+          label: v.label,
+          endpoint: MODELS.image,
+          input: { prompt: packPrompt(v, { look, category }, ctx), image_urls: refs, num_images: 1, image_size: aspect.size },
+        });
+    }
+  } else if (kind === 'video') {
+    const duration = String(body.duration) === '10' ? '10' : '5';
+    const motion = VIDEO_MOTIONS.find((m) => m.id === body.motion) ? String(body.motion) : VIDEO_MOTIONS[0].id;
+    cost = duration === '10' ? CREDITS.video10 : CREDITS.video5;
+    reason = `Reel ${duration}s`;
+    tasks.push({
+      label: `Reel ${duration}s`,
+      endpoint: MODELS.video,
+      input: {
+        prompt: videoPrompt(motion, body.extra, garment),
+        image_url: imageUrl,
+        duration,
+        negative_prompt: 'blur, distortion, morphing, extra limbs, changed garment, added text, watermark, low quality',
+      },
+    });
+  } else {
+    return NextResponse.json({ error: 'Unknown tool.' }, { status: 400 });
+  }
+
+  if (!(await spend(u.id, cost, reason))) return NextResponse.json({ error: `Not enough credits. This needs ${cost} credits.` }, { status: 402 });
+
+  const batchId = randomUUID();
+  const ids: string[] = [];
+  let failed = 0;
+  for (const t of tasks) {
+    const id = randomUUID();
+    try {
+      const requestId = await submit(t.endpoint, t.input);
+      await q(
+        `insert into jobs (id, user_id, batch_id, kind, label, endpoint, request_id, status, input, cost, garment_id)
+         values ($1,$2,$3,$4,$5,$6,$7,'pending',$8::jsonb,$9,$10)`,
+        [id, u.id, batchId, kind, t.label, t.endpoint, requestId, JSON.stringify(t.input), cost / tasks.length, garmentId]
+      );
+      ids.push(id);
+    } catch (e: any) {
+      failed++;
+      console.error('submit failed', e?.message || e);
+    }
+  }
+  if (failed) await grant(u.id, (cost / tasks.length) * failed, 'Refund: could not start job');
+  if (!ids.length) return NextResponse.json({ error: 'The AI service is not responding. Your credits were refunded.' }, { status: 502 });
+  return NextResponse.json({ ok: true, batchId, ids, cost });
+}
