@@ -60,7 +60,7 @@ Plans: Starter ₹999 = 100 credits, Growth ₹2,499 = 300 credits. To change pr
 
 ## How the AI pipeline works (Scalio-style, tuned for garments)
 Every photo runs through five steps:
-1. **Garment analysis.** On upload, a vision model (Gemini 2.5 Flash via fal) reads the garment: type, colours, fabric, print, the **exact logo and waistband text**, seams and trims. The customer sees this as "What we'll protect" and can correct it.
+1. **Garment analysis.** On upload, a vision model (Gemini 3 Flash via fal) reads the garment: type, colours, fabric, print, the **exact logo and waistband text**, seams and trims. The customer sees this as "What we'll protect" and can correct it.
 2. **Category prompt set.** Each category has its own styling rules (`CATEGORY_RULES` in `lib/config.ts`). For example, men's innerwear is cropped neck to thigh like Myntra listings, and track pants are full body with a plain tee.
 3. **Prompt assembly.** Garment spec, exact text, pose, scene, brand profile and (optionally) AI-enhanced direction are combined into one prompt (`lib/ai.ts`).
 4. **Saved brand models.** The customer creates a model once. Their portrait is sent as a second reference image, so the same face appears on every SKU.
@@ -68,7 +68,7 @@ Every photo runs through five steps:
 
 Extra AI cost per image for steps 1 and 5 is well under ₹1. Retries cost about ₹3.5 each and come out of your margin.
 
-Optional settings: `QA_MIN_SCORE` (default 7) sets how strict the check is. `FAL_LLM` changes the vision model (default `google/gemini-2.5-flash`). `DEMO_QA=fail` tests the retry flow in demo mode.
+Optional settings: `QA_MIN_SCORE` (default 7) sets how strict the check is. `FAL_LLM` changes the vision model (default `google/gemini-3-flash-preview`), and `FAL_LLM_FALLBACK` sets the backup used if it is unavailable (default `google/gemini-2.5-flash-lite`). If garment analysis fails, check the Vercel logs for "vision model … failed". `DEMO_QA=fail` tests the retry flow in demo mode.
 
 ## What's in the app
 - Landing page with pricing and a WhatsApp buy button

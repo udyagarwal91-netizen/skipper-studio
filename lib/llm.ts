@@ -23,17 +23,29 @@ export type GarmentAnalysis = {
 export type QA = { score: number; ok: boolean; colour_match?: boolean; logo_text_match?: boolean | null; design_match?: boolean; anatomy_ok?: boolean; issues?: string; skipped?: boolean };
 
 async function ask(prompt: string, opts: { images?: string[]; system?: string; temperature?: number; maxTokens?: number } = {}): Promise<string> {
-  const r: any = await fal.subscribe(MODELS.visionEndpoint, {
-    input: {
-      model: MODELS.llm,
-      prompt,
-      system_prompt: opts.system,
-      image_urls: opts.images,
-      temperature: opts.temperature ?? 0.2,
-      max_tokens: opts.maxTokens ?? 800,
-    },
-  });
-  return String(r?.data?.output || '');
+  // Try the main model, then the backup: providers retire model IDs, which shows up as a 422.
+  const models = [MODELS.llm, MODELS.llmFallback].filter((m, i, a) => m && a.indexOf(m) === i);
+  let lastErr: unknown;
+  for (const model of models) {
+    try {
+      const r: any = await fal.subscribe(MODELS.visionEndpoint, {
+        input: {
+          model,
+          prompt,
+          system_prompt: opts.system,
+          image_urls: opts.images,
+          temperature: opts.temperature ?? 0.2,
+          max_tokens: opts.maxTokens ?? 800,
+        },
+      });
+      return String(r?.data?.output || '');
+    } catch (e: any) {
+      lastErr = e;
+      console.error(`vision model ${model} failed`, e?.status, JSON.stringify(e?.body?.detail ?? e?.message ?? e).slice(0, 300));
+      if (e?.status !== 422) break; // only a model/input problem is worth retrying with the backup
+    }
+  }
+  throw lastErr;
 }
 
 function parseJSON<T>(text: string): T | null {

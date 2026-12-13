@@ -14,6 +14,10 @@ export async function POST(req: Request) {
     const url = await uploadToStorage(file);
     return NextResponse.json({ url });
   } catch (e: any) {
-    return NextResponse.json({ error: 'Upload failed: ' + String(e?.message || e).slice(0, 200) }, { status: 500 });
+    // fal.ai puts the real reason (e.g. "Exhausted balance") in body.detail; the message is often just "ApiError"
+    console.error('upload failed', e?.status, JSON.stringify(e?.body ?? e?.message ?? String(e)).slice(0, 300));
+    const busy = e?.status === 401 || e?.status === 403;
+    const msg = busy ? 'The image service is temporarily unavailable. Please try again in a few minutes.' : 'Upload failed. Please try again.';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

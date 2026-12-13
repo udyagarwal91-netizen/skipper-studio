@@ -35,7 +35,9 @@ export const MODELS = {
   portrait: process.env.FAL_PORTRAIT_MODEL || 'fal-ai/bytedance/seedream/v4.5/text-to-image',
   // Vision/text LLM via fal's OpenRouter router: garment analysis, prompt enhancer, quality check
   visionEndpoint: 'openrouter/router/vision',
-  llm: process.env.FAL_LLM || 'google/gemini-2.5-flash',
+  // gemini-2.5-flash was retired on OpenRouter (Dec 2026); the backup is used if the main model is unavailable
+  llm: process.env.FAL_LLM || 'google/gemini-3-flash-preview',
+  llmFallback: process.env.FAL_LLM_FALLBACK || 'google/gemini-2.5-flash-lite',
 };
 
 // Category prompt sets: each category gets its own styling rules, like Scalio's

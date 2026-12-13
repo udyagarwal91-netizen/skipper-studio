@@ -10,7 +10,21 @@ async function raw(text: string, params: unknown[] = []): Promise<any[]> {
   if (url) {
     if (!g.__sql) {
       const local = /localhost|127\.0\.0\.1/.test(url);
-      g.__sql = postgres(url, { ssl: local ? false : 'require', max: 5, prepare: false });
+      g.__sql = postgres(url, {
+        ssl: local ? false : 'require',
+        max: 5,
+        prepare: false,
+        // The app passes JSON already stringified (`$1::jsonb` with JSON.stringify(...)).
+        // postgres.js would stringify it a second time and store a JSON *string*; pass strings through as-is.
+        types: {
+          json: {
+            to: 3802,
+            from: [114, 3802],
+            serialize: (x: unknown) => (typeof x === 'string' ? x : JSON.stringify(x)),
+            parse: (x: string) => JSON.parse(x),
+          },
+        },
+      });
     }
     return (await g.__sql.unsafe(text, params as any[])) as any[];
   }
@@ -89,6 +103,10 @@ const SCHEMA = [
     created_at timestamptz default now()
   )`,
   `create index if not exists ledger_user_idx on credit_ledger(user_id)`,
+  // Repair rows saved double-encoded (a JSON string holding JSON) before the serializer fix above
+  `update jobs set outputs = (outputs #>> '{}')::jsonb where jsonb_typeof(outputs) = 'string'`,
+  `update jobs set input = (input #>> '{}')::jsonb where jsonb_typeof(input) = 'string'`,
+  `update garments set analysis = (analysis #>> '{}')::jsonb where jsonb_typeof(analysis) = 'string'`,
 ];
 
 function ready() {

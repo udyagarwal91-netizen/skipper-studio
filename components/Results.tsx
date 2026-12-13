@@ -24,7 +24,7 @@ function QABadge({ o }: { o?: Output }) {
 
 /** All tiles for a job: finished outputs, plus a spinner tile while it is still working. */
 export function jobTiles(job: Job, extra?: (o: Output, i: number) => React.ReactNode) {
-  const tiles = (job.outputs || []).map((o, i) => (
+  const tiles = (Array.isArray(job.outputs) ? job.outputs : []).map((o, i) => (
     <div key={job.id + i}>
       <Tile job={{ ...job, status: 'done' }} output={o} i={i} />
       {extra?.(o, i)}
