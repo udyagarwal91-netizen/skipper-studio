@@ -110,10 +110,11 @@ async function refresh(j: Job) {
     return;
   }
 
-  const [g] = await q<{ image_url: string; analysis: GarmentAnalysis }>('select image_url, analysis from garments where id=$1', [job.garment_id]);
+  const [g] = await q<{ image_url: string; extra_images: string[] | null; analysis: GarmentAnalysis }>('select image_url, extra_images, analysis from garments where id=$1', [job.garment_id]);
+  const photos = g ? [g.image_url, ...(g.extra_images || [])] : [];
   const firstRound = (job.retries || 0) === 0;
   const checked: Output[] = await Promise.all(
-    outs.map(async (o) => ({ ...o, retried: !firstRound, qa: await qualityCheck(g?.image_url || '', o.url, g?.analysis || null, QA_MIN_SCORE) }))
+    outs.map(async (o) => ({ ...o, retried: !firstRound, qa: await qualityCheck(photos, o.url, g?.analysis || null, QA_MIN_SCORE, job.label) }))
   );
   const passed = checked.filter((o) => o.qa?.ok);
   const failedOuts = checked.filter((o) => !o.qa?.ok);

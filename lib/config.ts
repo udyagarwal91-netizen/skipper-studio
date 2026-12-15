@@ -87,6 +87,9 @@ export const POSES = [
   { id: 'closeup', label: 'Close-up detail', prompt: 'close-up crop focused on the garment, showing fabric texture, stitching and label detail clearly' },
 ];
 
+// Photos of one garment a customer can upload together (front, back, close-up…)
+export const MAX_GARMENT_PHOTOS = 4;
+
 export const SCENES = [
   { id: 'white', label: 'Plain white studio', prompt: 'plain seamless white studio background, soft even studio lighting' },
   { id: 'grey', label: 'Light grey studio', prompt: 'light grey seamless studio background, soft diffused lighting' },

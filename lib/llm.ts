@@ -72,7 +72,7 @@ export function normaliseAnalysis(a: Partial<GarmentAnalysis> | null | undefined
   return out;
 }
 
-export async function analyseGarment(imageUrl: string): Promise<GarmentAnalysis> {
+export async function analyseGarment(imageUrls: string[]): Promise<GarmentAnalysis> {
   if (!isLive()) {
     return normaliseAnalysis({
       garment_type: 'Demo garment (add FAL_KEY for real analysis)',
@@ -85,7 +85,7 @@ export async function analyseGarment(imageUrl: string): Promise<GarmentAnalysis>
   const cats = CATEGORIES.map((c) => `'${c.id}'`).join(' | ');
   const system =
     'You are a senior garment merchandiser and QC inspector. You describe garments so precisely that an AI image model can reproduce them exactly. You never guess text you cannot read.';
-  const prompt = `Look at this garment photo. Return ONLY a JSON object with these keys:
+  const prompt = `${imageUrls.length > 1 ? `These ${imageUrls.length} photos show the same garment from different angles. Combine what you see in all of them.` : 'Look at this garment photo.'} Return ONLY a JSON object with these keys:
 garment_type (e.g. "men's mid-rise trunk", "round-neck half-sleeve t-shirt"),
 gender ("men" | "women" | "boys" | "girls" | "unisex"),
 category (one of ${cats}),
@@ -97,7 +97,7 @@ logo_placement (where the text/logo sits, its colour and size),
 waistband (width, colour, text/jacquard, or "" if not applicable),
 details (seams, stitching, neckline, sleeves, pockets, fly, trims, tags),
 description (one dense paragraph of 50–90 words that fully specifies the garment for exact reproduction).`;
-  const out = await ask(prompt, { images: [imageUrl], system, temperature: 0.1 });
+  const out = await ask(prompt, { images: imageUrls, system, temperature: 0.1 });
   return normaliseAnalysis(parseJSON<GarmentAnalysis>(out));
 }
 
@@ -115,22 +115,24 @@ export async function enhanceDirection(direction: string, context: string): Prom
   }
 }
 
-export async function qualityCheck(garmentUrl: string, outputUrl: string, a: GarmentAnalysis | null, minScore: number): Promise<QA> {
+export async function qualityCheck(garmentUrls: string[], outputUrl: string, a: GarmentAnalysis | null, minScore: number, view = ''): Promise<QA> {
   if (!isLive()) {
     // DEMO_QA=fail lets you test the retry flow without an AI key
     if (process.env.DEMO_QA === 'fail') return { score: 4, ok: false, issues: 'Demo: forced quality-check failure' };
     return { score: 0, ok: true, skipped: true };
   }
-  if (!/^https?:/.test(garmentUrl)) return { score: 0, ok: true, skipped: true };
+  const photos = garmentUrls.filter((x) => /^https?:/.test(x));
+  if (!photos.length) return { score: 0, ok: true, skipped: true };
   try {
     const expected = a?.logo_text ? `Expected text on the garment: "${a.logo_text}" (${a.logo_placement || 'see image 1'}).` : 'The garment may have no readable text.';
     const out = await ask(
-      `Image 1 is the real garment. Image 2 is an AI catalogue photo that must show EXACTLY that garment worn by a model.
+      `${photos.length > 1 ? `Images 1 to ${photos.length} are photos of the same real garment from different angles.` : 'Image 1 is the real garment.'} Image ${photos.length + 1} is an AI catalogue photo that must show EXACTLY that garment worn by a model.
+${view ? `Requested view: "${view}". Judge only the parts of the garment visible from this view; do not mark it down for details that this view naturally hides.` : ''}
 ${a?.description ? `Garment spec: ${a.description}` : ''}
 ${expected}
 Judge only garment fidelity and basic realism. Return ONLY JSON:
-{"score": 1-10 (10 = indistinguishable garment), "colour_match": true/false, "logo_text_match": true/false/null (null if no text expected), "design_match": true/false (cut, print, trims, waistband), "anatomy_ok": true/false (hands, limbs, face natural), "issues": "short list of problems or ''"}`,
-      { images: [garmentUrl, outputUrl], temperature: 0, maxTokens: 300 }
+{"score": 1-10 (10 = indistinguishable garment), "colour_match": true/false, "logo_text_match": true/false/null (null if no text expected or this view hides it), "design_match": true/false (cut, print, trims, waistband), "anatomy_ok": true/false (hands, limbs, face natural), "issues": "short list of problems or ''"}`,
+      { images: [...photos, outputUrl], temperature: 0, maxTokens: 300 }
     );
     const j = parseJSON<QA>(out);
     if (!j || typeof j.score !== 'number') return { score: 0, ok: true, skipped: true };

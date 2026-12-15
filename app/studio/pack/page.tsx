@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import GarmentPicker, { type Garment } from '@/components/GarmentPicker';
+import GarmentPicker, { saveGarment, type Garment } from '@/components/GarmentPicker';
 import ModelSelect from '@/components/ModelSelect';
 import Results from '@/components/Results';
 import { refreshCredits } from '@/components/CreditBadge';
@@ -30,7 +30,7 @@ export default function Pack() {
     setErr('');
     setBusy(true);
     try {
-      await fetch('/api/garments', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: garment.id, analysis: garment.analysis }) });
+      await saveGarment(garment);
       const r = await generate({ kind: 'pack', garmentId: garment.id, category, look, aspect });
       setIds(r.ids);
       refreshCredits();

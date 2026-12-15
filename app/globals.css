@@ -101,6 +101,16 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #c9d7ea; border-c
 .drop:hover { border-color: var(--brand-2); }
 .drop img { max-width: 100%; max-height: 260px; border-radius: 8px; display: block; margin: 0 auto 8px; }
 
+.thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+.thumb { position: relative; aspect-ratio: 3/4; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #f1efe9; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .pill { position: absolute; left: 4px; bottom: 4px; padding: 1px 7px; font-size: .7rem; }
+.thumb button { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(21,23,28,.75); color: #fff; font-size: 1rem; line-height: 1; cursor: pointer; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chip { padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font: inherit; font-size: .85rem; cursor: pointer; }
+.chip:hover { border-color: var(--brand-2); }
+.chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+
 .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
 .tile { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .tile .media { aspect-ratio: 3/4; background: #f1efe9; display: grid; place-items: center; overflow: hidden; }

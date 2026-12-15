@@ -18,6 +18,18 @@ async function shrink(file: File): Promise<Blob> {
   return await new Promise((res) => c.toBlob((b) => res(b!), 'image/jpeg', 0.9));
 }
 
+/** Shrinks and uploads one photo; returns its URL. */
+export async function uploadPhoto(f: File): Promise<string> {
+  if (!/^image\//.test(f.type)) throw new Error('Choose a photo (JPG, PNG or WEBP).');
+  const blob = await shrink(f);
+  const fd = new FormData();
+  fd.append('file', new File([blob], 'garment.jpg', { type: 'image/jpeg' }));
+  const r = await fetch('/api/upload', { method: 'POST', body: fd });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'Upload failed');
+  return j.url;
+}
+
 export default function Uploader({ value, onChange, hint }: { value: string; onChange: (url: string) => void; hint?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -26,16 +38,9 @@ export default function Uploader({ value, onChange, hint }: { value: string; onC
   async function pick(f?: File | null) {
     if (!f) return;
     setErr('');
-    if (!/^image\//.test(f.type)) return setErr('Choose a photo (JPG, PNG or WEBP).');
     setBusy(true);
     try {
-      const blob = await shrink(f);
-      const fd = new FormData();
-      fd.append('file', new File([blob], 'garment.jpg', { type: 'image/jpeg' }));
-      const r = await fetch('/api/upload', { method: 'POST', body: fd });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || 'Upload failed');
-      onChange(j.url);
+      onChange(await uploadPhoto(f));
     } catch (e: any) {
       setErr(e.message || 'Upload failed');
     } finally {

@@ -12,9 +12,17 @@ export type SavedModel = { id: number; name: string; look: string; description: 
 const QUALITY =
   'Photorealistic, natural skin texture, realistic body proportions and hands, sharp focus on the garment, high-end e-commerce catalogue quality. No added text, watermarks or logos beyond what is printed on the garment itself.';
 
-function fidelity(a?: GarmentAnalysis | null) {
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+
+/** How the prompt refers to the garment photos, which always come first in image_urls. */
+const garmentRef = (n = 1) => (n > 1 ? `first ${n} reference images` : 'first reference image');
+
+function fidelity(a?: GarmentAnalysis | null, photos = 1) {
   const lines = [
-    'The garment must stay 100% identical to the first reference image: same colour, fabric texture and knit, print, logo, label and waistband text, stitching, trims, seams and cut. Do not redesign, recolour, add or remove any detail.',
+    ...(photos > 1
+      ? [`The ${garmentRef(photos)} all show the same single garment from different angles. Use whichever photo matches the requested view, e.g. the back photo for a back view.`]
+      : []),
+    `The garment must stay 100% identical to the ${garmentRef(photos)}: same colour, fabric texture and knit, print, logo, label and waistband text, stitching, trims, seams and cut. Do not redesign, recolour, add or remove any detail.`,
   ];
   if (a?.description) lines.push(`Garment specification: ${a.description}`);
   if (a?.colours) lines.push(`Exact colours: ${a.colours}.`);
@@ -41,9 +49,9 @@ function categoryLine(catId: string) {
   return `Product category: ${c.label}. ${CATEGORY_RULES[catId] || ''}`;
 }
 
-function subject(look: string, saved?: SavedModel | null) {
+function subject(look: string, saved?: SavedModel | null, photos = 1) {
   if (saved)
-    return `the same person shown in the second reference image (${saved.description || saved.name}) (keep their face, skin tone, hair and body type identical),`;
+    return `the same person shown in the ${ORDINALS[photos]} reference image (${saved.description || saved.name}) (keep their face, skin tone, hair and body type identical),`;
   return MODEL_LOOKS.find((m) => m.id === look)!.prompt;
 }
 
@@ -60,7 +68,7 @@ export function validateLook(lookId: string, catId: string, saved?: SavedModel |
 
 export function photoshootPrompt(
   o: { look: string; pose: string; scene: string; category: string; direction?: string },
-  ctx: { brand?: Brand | null; garment?: GarmentAnalysis | null; saved?: SavedModel | null }
+  ctx: { brand?: Brand | null; garment?: GarmentAnalysis | null; saved?: SavedModel | null; photos?: number }
 ) {
   const pose = POSES.find((p) => p.id === o.pose) || POSES[0];
   const scene = SCENES.find((s) => s.id === o.scene) || SCENES[0];
@@ -68,8 +76,8 @@ export function photoshootPrompt(
   // innerwear is cropped neck-to-thigh, so drop "full body" from the pose
   const poseText = inner ? pose.prompt.replace(/,?\s*full body/gi, '') : pose.prompt;
   return [
-    `Professional fashion e-commerce photoshoot. Show ${subject(o.look, ctx.saved)} wearing exactly the garment from the first reference image${ctx.garment?.garment_type ? ` (${ctx.garment.garment_type})` : ''}.`,
-    fidelity(ctx.garment),
+    `Professional fashion e-commerce photoshoot. Show ${subject(o.look, ctx.saved, ctx.photos)} wearing exactly the garment from the ${garmentRef(ctx.photos)}${ctx.garment?.garment_type ? ` (${ctx.garment.garment_type})` : ''}.`,
+    fidelity(ctx.garment, ctx.photos),
     `Pose: ${poseText}.`,
     `Setting: ${scene.prompt}.`,
     categoryLine(o.category),
@@ -84,13 +92,13 @@ export function photoshootPrompt(
 export function packPrompt(
   view: (typeof PACK_VIEWS)[number],
   o: { look: string; category: string },
-  ctx: { brand?: Brand | null; garment?: GarmentAnalysis | null; saved?: SavedModel | null }
+  ctx: { brand?: Brand | null; garment?: GarmentAnalysis | null; saved?: SavedModel | null; photos?: number }
 ) {
   const inner = !!CATEGORIES.find((c) => c.id === o.category)?.innerwear;
   const viewText = inner ? view.prompt.replace(/,?\s*full body/gi, '') : view.prompt;
   return [
-    `Marketplace product listing photo. Show ${subject(o.look, ctx.saved)} wearing exactly the garment from the first reference image${ctx.garment?.garment_type ? ` (${ctx.garment.garment_type})` : ''}.`,
-    fidelity(ctx.garment),
+    `Marketplace product listing photo. Show ${subject(o.look, ctx.saved, ctx.photos)} wearing exactly the garment from the ${garmentRef(ctx.photos)}${ctx.garment?.garment_type ? ` (${ctx.garment.garment_type})` : ''}.`,
+    fidelity(ctx.garment, ctx.photos),
     `View: ${viewText}.`,
     'Plain seamless white background, even shadow-free studio lighting, garment centred, consistent framing, same model and lighting across the whole set.',
     categoryLine(o.category),

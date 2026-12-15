@@ -103,6 +103,8 @@ const SCHEMA = [
     created_at timestamptz default now()
   )`,
   `create index if not exists ledger_user_idx on credit_ledger(user_id)`,
+  // Extra photos of the same garment (back, side, close-up); image_url stays the main one
+  `alter table garments add column if not exists extra_images jsonb default '[]'::jsonb`,
   // Repair rows saved double-encoded (a JSON string holding JSON) before the serializer fix above
   `update jobs set outputs = (outputs #>> '{}')::jsonb where jsonb_typeof(outputs) = 'string'`,
   `update jobs set input = (input #>> '{}')::jsonb where jsonb_typeof(input) = 'string'`,

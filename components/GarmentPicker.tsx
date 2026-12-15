@@ -1,6 +1,7 @@
 'use client';
-import { useState } from 'react';
-import Uploader from './Uploader';
+import { useRef, useState } from 'react';
+import { uploadPhoto } from './Uploader';
+import { MAX_GARMENT_PHOTOS } from '@/lib/config';
 
 export type Analysis = {
   garment_type: string;
@@ -15,10 +16,17 @@ export type Analysis = {
   details: string;
   description: string;
 };
-export type Garment = { id: number; imageUrl: string; analysis: Analysis };
+/** images[0] is the main photo; the rest are other angles of the same garment. */
+export type Garment = { id: number; images: string[]; analysis: Analysis };
+
+/** Saves the customer's corrections and current photos. Call before generating. */
+export async function saveGarment(g: Garment) {
+  const r = await fetch('/api/garments', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(g) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not save the garment details. Try again.');
+}
 
 /**
- * Upload → AI reads the garment → customer checks and corrects the details.
+ * Upload one or more photos of a garment → AI reads the garment → customer checks and corrects the details.
  * The confirmed details are locked into every prompt and used by the quality check.
  */
 export default function GarmentPicker({ value, onChange }: { value: Garment | null; onChange: (g: Garment | null) => void }) {
@@ -26,16 +34,49 @@ export default function GarmentPicker({ value, onChange }: { value: Garment | nu
   const [warn, setWarn] = useState('');
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  // Uploads take a few seconds: read the latest value afterwards so edits made meanwhile are kept
+  const latest = useRef(value);
+  latest.current = value;
 
-  async function onUploaded(url: string) {
-    setReading(true);
+  const images = value?.images || [];
+  const busy = uploading || reading;
+  const room = MAX_GARMENT_PHOTOS - images.length;
+
+  async function addFiles(list: FileList | null) {
+    const files = Array.from(list || []);
+    if (!files.length || busy || room <= 0) return;
     setWarn('');
-    onChange(null);
+    setUploading(true);
+    const results = await Promise.allSettled(files.slice(0, room).map(uploadPhoto));
+    setUploading(false);
+    const urls = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    let note = '';
+    if (failed) note = `${results.length - urls.length} of ${results.length} photos did not upload: ${failed.reason?.message || 'Upload failed'}`;
+    else if (files.length > room) note = `Only the first ${room} were added. The limit is ${MAX_GARMENT_PHOTOS} photos per garment.`;
+    if (urls.length) {
+      const cur = latest.current;
+      if (cur) onChange({ ...cur, images: [...cur.images, ...urls] });
+      else await read(urls);
+    }
+    if (note) setWarn(note);
+  }
+
+  function remove(url: string) {
+    if (!value) return;
+    const rest = value.images.filter((x) => x !== url);
+    onChange(rest.length ? { ...value, images: rest } : null);
+  }
+
+  async function read(urls: string[]) {
+    setReading(true);
     try {
-      const r = await fetch('/api/garments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ imageUrl: url }) });
+      const r = await fetch('/api/garments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ images: urls }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || 'Could not read garment');
-      onChange({ id: j.id, imageUrl: j.imageUrl, analysis: j.analysis });
+      onChange({ id: j.id, images: j.images, analysis: j.analysis });
       if (j.warning) setWarn(j.warning);
       setOpen(true);
     } catch (e: any) {
@@ -53,15 +94,68 @@ export default function GarmentPicker({ value, onChange }: { value: Garment | nu
   async function save() {
     if (!value) return;
     setSaving(true);
-    await fetch('/api/garments', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: value.id, analysis: value.analysis }) });
-    setSaving(false);
-    setOpen(false);
+    setWarn('');
+    try {
+      await saveGarment(value);
+      setOpen(false);
+    } catch (e: any) {
+      setWarn(e.message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   const a = value?.analysis;
   return (
     <div>
-      <Uploader value={value?.imageUrl || ''} onChange={onUploaded} />
+      {images.length > 0 && (
+        <div className="thumbs">
+          {images.map((url, i) => (
+            <div className="thumb" key={url}>
+              <img src={url} alt={`Garment photo ${i + 1}`} />
+              {i === 0 && <span className="pill">Main</span>}
+              <button type="button" aria-label={`Remove photo ${i + 1}`} disabled={busy} onClick={() => remove(url)}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {room > 0 && (
+        <div
+          className="drop"
+          onClick={() => !busy && input.current?.click()}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            addFiles(e.dataTransfer.files);
+          }}
+        >
+          {uploading ? (
+            <div className="row" style={{ justifyContent: 'center' }}>
+              <div className="spinner" /> Uploading…
+            </div>
+          ) : (
+            <div className="small">
+              <b>{images.length ? 'Add more photos' : 'Upload garment photos'}</b>
+              <div className="tiny">
+                {images.length
+                  ? `Back, side or close-up of the same garment. ${room} more allowed.`
+                  : `Up to ${MAX_GARMENT_PHOTOS} photos of one garment: front, back, close-up. Select them together, front first.`}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          addFiles(e.target.files);
+          e.target.value = ''; // lets the same file be picked again after removing it
+        }}
+      />
       {reading && (
         <div className="row small" style={{ marginTop: 10 }}>
           <div className="spinner" style={{ width: 18, height: 18 }} /> Reading your garment: colours, fabric, logo and waistband text…

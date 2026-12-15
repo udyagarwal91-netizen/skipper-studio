@@ -4,7 +4,7 @@ import { getUser } from '@/lib/auth';
 import { q, spend, grant } from '@/lib/db';
 import { submit, photoshootPrompt, packPrompt, videoPrompt, validateLook, type Brand, type SavedModel } from '@/lib/ai';
 import { enhanceDirection, type GarmentAnalysis } from '@/lib/llm';
-import { ASPECTS, CATEGORIES, CREDITS, MODELS, PACK_VIEWS, VIDEO_MOTIONS } from '@/lib/config';
+import { ASPECTS, CATEGORIES, CREDITS, MODELS, PACK_VIEWS, POSES, VIDEO_MOTIONS } from '@/lib/config';
 
 export const maxDuration = 60;
 
@@ -31,15 +31,17 @@ export async function POST(req: Request) {
 
   // Garment (with its analysis) for photo tools; plain image for reels
   let imageUrl = String(body.imageUrl || '');
+  let photos: string[] = [];
   let garment: GarmentAnalysis | null = null;
   let garmentId: number | null = null;
   if (body.garmentId) {
-    const [g] = await q<{ id: number; image_url: string; analysis: GarmentAnalysis }>('select id, image_url, analysis from garments where id=$1 and user_id=$2', [
+    const [g] = await q<{ id: number; image_url: string; extra_images: string[] | null; analysis: GarmentAnalysis }>('select id, image_url, extra_images, analysis from garments where id=$1 and user_id=$2', [
       Number(body.garmentId),
       u.id,
     ]);
     if (!g) return NextResponse.json({ error: 'Garment not found. Upload it again.' }, { status: 400 });
     imageUrl = g.image_url;
+    photos = [g.image_url, ...(g.extra_images || [])];
     garment = g.analysis;
     garmentId = g.id;
   }
@@ -56,29 +58,36 @@ export async function POST(req: Request) {
     if (saved === 'missing') return NextResponse.json({ error: 'That brand model is not ready yet.' }, { status: 400 });
     const err = validateLook(look, category, saved);
     if (err) return NextResponse.json({ error: err }, { status: 400 });
-    const refs = saved ? [imageUrl, saved.image_url] : [imageUrl];
+    // Garment photos first, then the saved model's portrait: the prompts refer to them in this order
+    if (!photos.length) photos = [imageUrl];
+    const refs = saved ? [...photos, saved.image_url] : photos;
     const aspect = ASPECTS.find((a) => a.id === body.aspect) || ASPECTS[0];
-    const ctx = { brand, garment, saved };
+    const ctx = { brand, garment, saved, photos: photos.length };
 
     if (kind === 'photoshoot') {
       const count = Math.min(4, Math.max(1, Number(body.count) || 1));
-      cost = count * CREDITS.photo;
-      reason = `Photoshoot × ${count}`;
+      const wanted: unknown[] = Array.isArray(body.poses) ? body.poses : [body.pose];
+      const poses = POSES.filter((p) => wanted.includes(p.id));
+      if (!poses.length) return NextResponse.json({ error: 'Choose at least one pose.' }, { status: 400 });
+      cost = poses.length * count * CREDITS.photo;
+      reason = `Photoshoot × ${poses.length * count}`;
       let direction = String(body.extra || '').slice(0, 300);
       if (body.enhance && direction) {
         const cat = CATEGORIES.find((c) => c.id === category)?.label || '';
         direction = await enhanceDirection(direction, `${cat}; ${garment?.garment_type || ''}; brand ${brand?.brand_name || ''}`);
       }
-      tasks.push({
-        label: 'Photoshoot',
-        endpoint: MODELS.image,
-        input: {
-          prompt: photoshootPrompt({ look, pose: String(body.pose), scene: String(body.scene), category, direction }, ctx),
-          image_urls: refs,
-          num_images: count,
-          image_size: aspect.size,
-        },
-      });
+      // One job per pose, so all poses generate at the same time
+      for (const p of poses)
+        tasks.push({
+          label: p.label,
+          endpoint: MODELS.image,
+          input: {
+            prompt: photoshootPrompt({ look, pose: p.id, scene: String(body.scene), category, direction }, ctx),
+            image_urls: refs,
+            num_images: count,
+            image_size: aspect.size,
+          },
+        });
     } else {
       cost = CREDITS.pack;
       reason = 'Marketplace pack (4 views)';

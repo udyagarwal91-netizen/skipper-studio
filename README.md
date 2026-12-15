@@ -74,7 +74,7 @@ Optional settings: `QA_MIN_SCORE` (default 7) sets how strict the check is. `FAL
 - Landing page with pricing and a WhatsApp buy button
 - Sign up / log in (email and password), with free trial credits
 - Brand profile, added to every prompt
-- **Fashion Photoshoot:** model, pose, scene, size, 1–4 images
+- **Fashion Photoshoot:** up to 4 photos of one garment, several poses at once, model, scene, size, 1–4 images per pose
 - **Marketplace Pack:** front / back / side / close-up on white, 3:4 or 1:1
 - **Reels:** 5 s or 10 s from any image, 4 motion styles
 - **Brand models:** create once (3 credits), reuse the same face everywhere
