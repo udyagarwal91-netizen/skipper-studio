@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import GarmentPicker, { saveGarment, type Garment } from '@/components/GarmentPicker';
 import ModelSelect from '@/components/ModelSelect';
+import DirectionInput from '@/components/DirectionInput';
 import Results from '@/components/Results';
 import { refreshCredits } from '@/components/CreditBadge';
 import { useMe, generate } from '@/components/useMe';
@@ -93,7 +94,7 @@ export default function Photoshoot() {
           {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
         <label>Extra direction (optional)</label>
-        <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="e.g. smiling, confident, summer feel" maxLength={300} />
+        <DirectionInput value={extra} onChange={setExtra} placeholder="e.g. smiling, confident, summer feel" />
         <label className="row" style={{ fontWeight: 500, gap: 8 }}>
           <input type="checkbox" checked={enhance} onChange={(e) => setEnhance(e.target.checked)} style={{ width: 'auto' }} />
           Enhance my direction with AI

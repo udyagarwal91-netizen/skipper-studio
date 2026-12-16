@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Uploader from '@/components/Uploader';
+import DirectionInput from '@/components/DirectionInput';
 import Results, { type Job } from '@/components/Results';
 import { refreshCredits } from '@/components/CreditBadge';
 import { generate } from '@/components/useMe';
@@ -84,7 +85,7 @@ export default function Video() {
           </>
         )}
         <label>Extra direction (optional)</label>
-        <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="e.g. model smiles at the end" maxLength={300} />
+        <DirectionInput value={extra} onChange={setExtra} placeholder="e.g. model smiles at the end" />
         {err && <div className="err">{err}</div>}
         <button className="btn block" style={{ marginTop: 18 }} disabled={!image || busy} onClick={go}>
           {busy ? 'Starting…' : `Make reel · ${cost} credits`}
