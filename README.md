@@ -50,6 +50,7 @@ You need three accounts. Do the steps in this order.
 | Marketplace pack (4 images) | 4 credits | ≈ ₹14 |
 | 5 s reel | 5 credits | $0.21 ≈ ₹18 |
 | 10 s reel | 9 credits | $0.42 ≈ ₹36 |
+| 20 s reel (two 10 s clips, joined) | 20 credits | $0.84 ≈ ₹74 |
 
 Plans: Starter ₹999 = 100 credits, Growth ₹2,499 = 300 credits. To change prices, credit costs, models, poses or scenes, edit `lib/config.ts`. After any change, commit it on GitHub and Vercel redeploys automatically.
 
@@ -76,7 +77,7 @@ Optional settings: `QA_MIN_SCORE` (default 7) sets how strict the check is. `FAL
 - Brand profile, added to every prompt
 - **Fashion Photoshoot:** up to 4 photos of one garment, several poses at once, model, scene, size, 1–4 images per pose
 - **Marketplace Pack:** front / back / side / close-up on white, 3:4 or 1:1
-- **Reels:** 5 s or 10 s from any image, 4 motion styles
+- **Reels:** 5 s, 10 s or 20 s from any image, 4 motion styles. For 20 s, the AI writes two matching 10 s shots and the app joins them; add a second photo to cut to another view halfway
 - **Brand models:** create once (3 credits), reuse the same face everywhere
 - **Garment check panel:** AI-read details the customer can correct before generating
 - **Quality score on every image**, with an automatic free retry

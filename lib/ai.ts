@@ -118,10 +118,13 @@ export function portraitPrompt(look: string, description: string) {
   ].join(' ');
 }
 
-export function videoPrompt(motionId: string, extra?: string, garment?: GarmentAnalysis | null) {
+const SECOND_SHOT = 'The model makes one small, natural change of stance, then holds a confident catalogue pose facing the camera. The camera moves in slowly and settles on the garment.';
+
+/** `shot` replaces the motion text (written by planReel); `second` is the fallback for shot 2 of a 20s reel. */
+export function videoPrompt(motionId: string, extra?: string, garment?: GarmentAnalysis | null, o: { shot?: string; second?: boolean } = {}) {
   const m = VIDEO_MOTIONS.find((v) => v.id === motionId) || VIDEO_MOTIONS[0];
   return [
-    m.prompt,
+    o.shot || (o.second ? SECOND_SHOT : m.prompt),
     `Keep the garment exactly as in the image${garment?.garment_type ? ` (${garment.garment_type}${garment.colours ? `, ${garment.colours}` : ''})` : ''}: same colour, print, logo text and fit. Realistic fabric movement, natural body motion, no morphing.`,
     extra ? extra.slice(0, 300) : '',
   ]

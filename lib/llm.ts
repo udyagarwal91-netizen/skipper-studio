@@ -51,11 +51,13 @@ async function ask(prompt: string, opts: { images?: string[]; system?: string; t
 function parseJSON<T>(text: string): T | null {
   const m = text.match(/\{[\s\S]*\}/);
   if (!m) return null;
-  try {
-    return JSON.parse(m[0]) as T;
-  } catch {
-    return null;
+  // Models sometimes leave a trailing comma before the closing brace, which strict JSON rejects
+  for (const t of [m[0], m[0].replace(/,(\s*[}\]])/g, '$1')]) {
+    try {
+      return JSON.parse(t) as T;
+    } catch {}
   }
+  return null;
 }
 
 const clean = (v: unknown, n = 300) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -112,6 +114,35 @@ export async function enhanceDirection(direction: string, context: string): Prom
     return clean(out, 400) || d;
   } catch {
     return d;
+  }
+}
+
+/** Writes the two matching 10-second shots of a 20s reel. Returns null if unavailable, so the caller can use its own prompts. */
+export async function planReel(o: { images: string[]; motion: string; direction: string; brand: string }): Promise<[string, string] | null> {
+  if (!isLive()) return null;
+  const two = o.images.length > 1;
+  try {
+    const out = await ask(
+      `Plan a 20-second fashion product reel made of two 10-second shots for an image-to-video model.
+${two ? 'Image 1 is the first frame of shot 1. Image 2 is the first frame of shot 2. The shots are joined with a clean cut.' : 'The image is the first frame of shot 1. Shot 2 continues without a cut from the last frame of shot 1, so shot 1 must end with the model steady, facing the camera, with the garment fully visible.'}
+Main movement the customer chose: ${o.motion}
+${o.direction ? `Customer's direction: "${o.direction}"` : ''}
+${o.brand ? `Brand: ${o.brand}` : ''}
+Rules:
+- Each shot: 40 to 80 words, present tense, describing only model movement, camera movement and pacing that fit in 10 seconds. One or two simple, slow actions per shot.
+- Shot 1 introduces the whole look; shot 2 adds something new (another angle, a detail or a confident finish) without repeating shot 1.
+- Same person, setting, lighting and pace in both shots. Start from exactly what the image shows; never reveal a side of the garment that the images do not show.
+- The garment is the hero: camera moves settle on the garment, never on the face alone. Do not zoom out beyond the starting frame, and no fades.
+- Do not describe changes to the garment, its colour or its text. Non-suggestive, catalogue style. No text on screen, no scene changes inside a shot.
+Return ONLY JSON: {"shot1": "...", "shot2": "..."}`,
+      { images: o.images, system: 'You are a fashion film director who writes prompts for AI video models.', temperature: 0.5, maxTokens: 1500 }
+    );
+    const j = parseJSON<{ shot1: string; shot2: string }>(out);
+    const a = clean(j?.shot1, 900);
+    const b = clean(j?.shot2, 900);
+    return a && b ? [a, b] : null;
+  } catch {
+    return null;
   }
 }
 

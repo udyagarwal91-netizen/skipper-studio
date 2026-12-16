@@ -8,6 +8,7 @@ import { CREDITS, VIDEO_MOTIONS } from '@/lib/config';
 
 export default function Video() {
   const [image, setImage] = useState('');
+  const [image2, setImage2] = useState('');
   const [library, setLibrary] = useState<string[]>([]);
   const [motion, setMotion] = useState(VIDEO_MOTIONS[0].id);
   const [duration, setDuration] = useState('5');
@@ -30,11 +31,24 @@ export default function Video() {
       .catch(() => {});
   }, []);
 
+  const long = duration === '20';
+
+  // Library taps fill the opening photo, then the optional second one; tapping a chosen photo removes it
+  function pick(url: string) {
+    if (!long) return setImage(url);
+    if (url === image) {
+      setImage(image2);
+      setImage2('');
+    } else if (url === image2) setImage2('');
+    else if (!image) setImage(url);
+    else setImage2(url);
+  }
+
   async function go() {
     setErr('');
     setBusy(true);
     try {
-      const r = await generate({ kind: 'video', imageUrl: image, motion, duration, extra });
+      const r = await generate({ kind: 'video', imageUrl: image, imageUrl2: long ? image2 : '', motion, duration, extra });
       setIds(r.ids);
       refreshCredits();
     } catch (e: any) {
@@ -44,7 +58,7 @@ export default function Video() {
     }
   }
 
-  const cost = duration === '10' ? CREDITS.video10 : CREDITS.video5;
+  const cost = long ? CREDITS.video20 : duration === '10' ? CREDITS.video10 : CREDITS.video5;
   return (
     <div className="studio">
       <div className="card">
@@ -59,7 +73,16 @@ export default function Video() {
         <select value={duration} onChange={(e) => setDuration(e.target.value)}>
           <option value="5">5 seconds · {CREDITS.video5} credits</option>
           <option value="10">10 seconds · {CREDITS.video10} credits</option>
+          <option value="20">20 seconds · {CREDITS.video20} credits</option>
         </select>
+        {long && (
+          <>
+            <label>Second photo (optional)</label>
+            <Uploader value={image2} onChange={setImage2} hint="Another pose of the same model and garment, for the second half" />
+            {image2 && <button className="btn small ghost" style={{ marginTop: 8 }} onClick={() => setImage2('')}>Remove second photo</button>}
+            <p className="tiny">With a second photo, the reel cuts to that view halfway. Without one, it carries on as a single take.</p>
+          </>
+        )}
         <label>Extra direction (optional)</label>
         <input value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="e.g. model smiles at the end" maxLength={300} />
         {err && <div className="err">{err}</div>}
@@ -74,14 +97,14 @@ export default function Video() {
             <h3 style={{ marginTop: ids.length ? 26 : 0 }}>Pick from your library</h3>
             <div className="results">
               {library.map((u) => (
-                <div key={u} className={`tile pick ${image === u ? 'picked' : ''}`} onClick={() => setImage(u)}>
+                <div key={u} className={`tile pick ${image === u || (long && image2 === u) ? 'picked' : ''}`} onClick={() => pick(u)}>
                   <div className="media"><img src={u} alt="" loading="lazy" /></div>
                 </div>
               ))}
             </div>
           </>
         )}
-        {!ids.length && !library.length && <div className="card muted small">Your reel will appear here. Reels take 1–3 minutes.</div>}
+        {!ids.length && !library.length && <div className="card muted small">Your reel will appear here. Reels take 1–3 minutes; 20-second reels take longer.</div>}
       </div>
     </div>
   );

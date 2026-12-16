@@ -3,6 +3,7 @@ import { getUser } from '@/lib/auth';
 import { q, grant } from '@/lib/db';
 import { check, submit, type Output } from '@/lib/ai';
 import { qualityCheck, type GarmentAnalysis } from '@/lib/llm';
+import { REEL_STAGE, canRepeat, nextStep, repeatStep, type Reel, type ReelRequest } from '@/lib/reel';
 import { QA_MIN_SCORE } from '@/lib/config';
 
 export const maxDuration = 60;
@@ -33,7 +34,7 @@ const publicJob = (j: Job) => ({
   label: j.label,
   // 'checking' is shown as still working
   status: j.status === 'checking' ? 'pending' : j.status,
-  stage: j.status === 'checking' ? 'Quality check…' : (j.retries || 0) > 0 && j.status === 'pending' ? 'Improving a result…' : null,
+  stage: j.input?.reel ? REEL_STAGE[(j.input.reel as Reel).step] : j.status === 'checking' ? 'Quality check…' : (j.retries || 0) > 0 && j.status === 'pending' ? 'Improving a result…' : null,
   outputs: j.outputs || [],
   error: j.error,
   created_at: j.created_at,
@@ -73,12 +74,19 @@ async function refresh(j: Job) {
     return;
   }
   const r = await check(j.endpoint, j.request_id, j);
+  const reel: Reel | undefined = j.input?.reel;
 
   if (r.status === 'pending') {
-    if (Date.now() - new Date(j.created_at).getTime() > 25 * 60 * 1000) {
+    // Long reels restart the clock at every step: a customer may only come back later to continue it
+    if (Date.now() - new Date(reel ? j.updated_at : j.created_at).getTime() > 25 * 60 * 1000) {
       const upd = await q("update jobs set status='failed', error='Timed out', updated_at=now() where id=$1 and status='pending' returning id", [j.id]);
       if (upd.length && j.cost) await grant(j.user_id, j.cost, 'Refund: timed out');
     }
+    return;
+  }
+
+  if (reel && (r.status === 'done' ? reel.step !== 'merge' : canRepeat(reel))) {
+    await advanceReel(j, reel, r.status === 'done' ? r.outputs![0].url : null);
     return;
   }
 
@@ -137,4 +145,30 @@ async function refresh(j: Job) {
   }
   // Keep everything after the retry (flagged ones show their QA note)
   await q("update jobs set status='done', outputs=$2::jsonb, updated_at=now() where id=$1", [job.id, JSON.stringify([...prev, ...checked])]);
+}
+
+/** Moves a 20s reel to its next step, or repeats the current one when `url` is null. */
+async function advanceReel(j: Job, reel: Reel, url: string | null) {
+  // Lock on the request too, so two pollers never start the same step twice
+  const locked = await q("update jobs set status='checking', updated_at=now() where id=$1 and status='pending' and request_id=$2 returning id", [j.id, j.request_id]);
+  if (!locked.length) return;
+  try {
+    const n = (url === null ? await repeatStep(reel) : await nextStep(reel, url)) as ReelRequest;
+    await q("update jobs set status='pending', endpoint=$2, request_id=$3, input=$4::jsonb, updated_at=now() where id=$1", [
+      j.id,
+      n.endpoint,
+      n.requestId,
+      JSON.stringify({ ...j.input, reel: n.reel }),
+    ]);
+  } catch (e: any) {
+    console.error('reel step failed', reel.step, e?.status, e?.message || e);
+    const tries = reel.tries + 1;
+    if (tries < 3) {
+      // The finished step is still on fal, so the next poll simply tries to move on again
+      await q("update jobs set status='pending', input=$2::jsonb, updated_at=now() where id=$1", [j.id, JSON.stringify({ ...j.input, reel: { ...reel, tries } })]);
+      return;
+    }
+    const upd = await q("update jobs set status='failed', error='Could not finish the reel', updated_at=now() where id=$1 and status='checking' returning id", [j.id]);
+    if (upd.length && j.cost) await grant(j.user_id, j.cost, 'Refund: generation failed');
+  }
 }

@@ -14,6 +14,7 @@ export const CREDITS = {
   pack: 4, // marketplace pack = 4 views
   video5: 5, // 5-second reel
   video10: 9, // 10-second reel
+  video20: 20, // 20-second reel (two 10s clips, joined)
   model: 3, // create a saved brand model (face reused across shoots)
 };
 
@@ -28,10 +29,13 @@ export const PLANS = [
   { name: 'Done-for-you', price: 'Custom', credits: 0, note: 'We shoot your full catalogue for you' },
 ];
 
-// AI models (fal.ai endpoint IDs). Approx cost: image $0.04, 5s video $0.21
+// AI models (fal.ai endpoint IDs). Approx cost: image $0.04, 5s video $0.21, 20s video $0.84
 export const MODELS = {
   image: process.env.FAL_IMAGE_MODEL || 'fal-ai/bytedance/seedream/v4.5/edit',
   video: process.env.FAL_VIDEO_MODEL || 'fal-ai/kling-video/v2.5-turbo/standard/image-to-video',
+  // Helpers for 20s reels (cost well under ₹1 per reel)
+  lastFrame: 'fal-ai/ffmpeg-api/extract-frame',
+  joinVideos: 'fal-ai/ffmpeg-api/merge-videos',
   portrait: process.env.FAL_PORTRAIT_MODEL || 'fal-ai/bytedance/seedream/v4.5/text-to-image',
   // Vision/text LLM via fal's OpenRouter router: garment analysis, prompt enhancer, quality check
   visionEndpoint: 'openrouter/router/vision',
@@ -113,6 +117,8 @@ export const PACK_VIEWS = [
   { id: 'side', label: 'Side 3/4', prompt: 'standing at a three-quarter side angle, full body' },
   { id: 'detail', label: 'Close-up', prompt: 'close-up crop of the garment showing fabric texture, stitching, label and waistband detail' },
 ];
+
+export const VIDEO_NEGATIVE = 'blur, distortion, morphing, extra limbs, changed garment, added text, watermark, low quality';
 
 export const VIDEO_MOTIONS = [
   { id: 'turn', label: 'Slow turn to show the garment', prompt: 'The model slowly turns from front to a three-quarter angle and back, showing the garment fit. Smooth, steady camera.' },

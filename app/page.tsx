@@ -83,8 +83,8 @@ export default async function Home() {
               </div>
               <div className="card">
                 <h3>Product reels</h3>
-                <p className="muted small">Turn any image into a 5 or 10 second video for Reels, WhatsApp status and ads.</p>
-                <span className="pill">{CREDITS.video5} credits for 5s · {CREDITS.video10} for 10s</span>
+                <p className="muted small">Turn any image into a 5, 10 or 20 second video for Reels, WhatsApp status and ads.</p>
+                <span className="pill">{CREDITS.video5} credits for 5s · {CREDITS.video10} for 10s · {CREDITS.video20} for 20s</span>
               </div>
             </div>
           </div>

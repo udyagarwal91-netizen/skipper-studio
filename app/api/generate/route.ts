@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { getUser } from '@/lib/auth';
-import { q, spend, grant } from '@/lib/db';
+import { q, spend, grant, balance } from '@/lib/db';
 import { submit, photoshootPrompt, packPrompt, videoPrompt, validateLook, type Brand, type SavedModel } from '@/lib/ai';
-import { enhanceDirection, type GarmentAnalysis } from '@/lib/llm';
+import { clipInput, startReel, type Reel } from '@/lib/reel';
+import { enhanceDirection, planReel, type GarmentAnalysis } from '@/lib/llm';
 import { ASPECTS, CATEGORIES, CREDITS, MODELS, PACK_VIEWS, POSES, VIDEO_MOTIONS } from '@/lib/config';
 
 export const maxDuration = 60;
 
-type Task = { label: string; endpoint: string; input: Record<string, unknown> };
+type Task = { label: string; endpoint: string; input: Record<string, unknown>; reel?: { prompts: [string, string]; images: string[] } };
 
 async function loadSavedModel(userId: number, look: string): Promise<SavedModel | null | 'missing'> {
   if (!look.startsWith('saved:')) return null;
@@ -99,20 +100,29 @@ export async function POST(req: Request) {
         });
     }
   } else if (kind === 'video') {
-    const duration = String(body.duration) === '10' ? '10' : '5';
+    const duration = (['10', '20'] as const).find((d) => d === String(body.duration)) || '5';
     const motion = VIDEO_MOTIONS.find((m) => m.id === body.motion) ? String(body.motion) : VIDEO_MOTIONS[0].id;
-    cost = duration === '10' ? CREDITS.video10 : CREDITS.video5;
+    cost = { '5': CREDITS.video5, '10': CREDITS.video10, '20': CREDITS.video20 }[duration];
     reason = `Reel ${duration}s`;
-    tasks.push({
-      label: `Reel ${duration}s`,
-      endpoint: MODELS.video,
-      input: {
-        prompt: videoPrompt(motion, body.extra, garment),
-        image_url: imageUrl,
-        duration,
-        negative_prompt: 'blur, distortion, morphing, extra limbs, changed garment, added text, watermark, low quality',
-      },
-    });
+    if (duration === '20') {
+      if ((await balance(u.id)) < cost) return NextResponse.json({ error: `Not enough credits. This needs ${cost} credits.` }, { status: 402 });
+      const image2 = String(body.imageUrl2 || '');
+      const images = image2 && image2 !== imageUrl ? [imageUrl, image2] : [imageUrl];
+      const extra = String(body.extra || '').slice(0, 300);
+      const plan = await planReel({
+        images,
+        motion: VIDEO_MOTIONS.find((m) => m.id === motion)!.prompt,
+        direction: extra,
+        brand: [brand?.brand_name, brand?.style_notes].filter(Boolean).join('; '),
+      });
+      // The planner already works the customer's direction into both shots
+      const prompts: [string, string] = plan
+        ? [videoPrompt(motion, '', garment, { shot: plan[0] }), videoPrompt(motion, '', garment, { shot: plan[1] })]
+        : [videoPrompt(motion, extra, garment), videoPrompt(motion, extra, garment, { second: true })];
+      tasks.push({ label: 'Reel 20s', endpoint: MODELS.video, input: { image_url: imageUrl, duration }, reel: { prompts, images } });
+    } else {
+      tasks.push({ label: `Reel ${duration}s`, endpoint: MODELS.video, input: clipInput(videoPrompt(motion, body.extra, garment), imageUrl, duration) });
+    }
   } else {
     return NextResponse.json({ error: 'Unknown tool.' }, { status: 400 });
   }
@@ -125,11 +135,17 @@ export async function POST(req: Request) {
   for (const t of tasks) {
     const id = randomUUID();
     try {
-      const requestId = await submit(t.endpoint, t.input);
+      let requestId: string;
+      let input: Record<string, unknown> & { reel?: Reel } = t.input;
+      if (t.reel) {
+        const started = await startReel(t.reel.prompts, t.reel.images);
+        requestId = started.requestId;
+        input = { ...t.input, reel: started.reel };
+      } else requestId = await submit(t.endpoint, t.input);
       await q(
         `insert into jobs (id, user_id, batch_id, kind, label, endpoint, request_id, status, input, cost, garment_id)
          values ($1,$2,$3,$4,$5,$6,$7,'pending',$8::jsonb,$9,$10)`,
-        [id, u.id, batchId, kind, t.label, t.endpoint, requestId, JSON.stringify(t.input), cost / tasks.length, garmentId]
+        [id, u.id, batchId, kind, t.label, t.endpoint, requestId, JSON.stringify(input), cost / tasks.length, garmentId]
       );
       ids.push(id);
     } catch (e: any) {
