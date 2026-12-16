@@ -15,6 +15,7 @@ export const CREDITS = {
   video5: 5, // 5-second reel
   video10: 9, // 10-second reel
   video20: 20, // 20-second reel (two 10s clips, joined)
+  edit: 1, // one change to a finished image
   model: 3, // create a saved brand model (face reused across shoots)
 };
 
@@ -61,6 +62,13 @@ export const CATEGORY_RULES: Record<string, string> = {
     'Show the full drape, silhouette and embroidery clearly. Keep jewellery and accessories minimal and appropriate so they do not distract from the garment.',
   western: 'Clean contemporary styling with neutral accessories; full garment silhouette visible.',
 };
+
+// What the uploaded product covers. The rest of the outfit stays plain, so shoppers never think it is included.
+export const COVERS = [
+  { id: 'bottom', label: 'Bottom only (panty, brief, trousers, shorts)' },
+  { id: 'top', label: 'Top only (bra, vest, t-shirt, shirt)' },
+  { id: 'full', label: 'Set or full outfit (all pieces in the photo)' },
+];
 
 export const CATEGORIES = [
   { id: 'innerwear-men', label: "Men's innerwear (briefs, trunks, vests)", innerwear: true },

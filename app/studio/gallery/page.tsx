@@ -30,6 +30,7 @@ export default function Gallery() {
           <option value="all">Everything</option>
           <option value="photoshoot">Photoshoots</option>
           <option value="pack">Marketplace packs</option>
+          <option value="edit">Edits</option>
           <option value="video">Reels</option>
         </select>
       </div>

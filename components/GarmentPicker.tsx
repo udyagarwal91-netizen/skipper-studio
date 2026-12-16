@@ -1,11 +1,12 @@
 'use client';
 import { useRef, useState } from 'react';
 import { uploadPhoto } from './Uploader';
-import { MAX_GARMENT_PHOTOS } from '@/lib/config';
+import { COVERS, MAX_GARMENT_PHOTOS } from '@/lib/config';
 
 export type Analysis = {
   garment_type: string;
   gender: string;
+  covers: string;
   category: string;
   colours: string;
   fabric: string;
@@ -188,6 +189,12 @@ export default function GarmentPicker({ value, onChange }: { value: Garment | nu
             <div>
               <label>Garment type</label>
               <input value={a.garment_type} onChange={(e) => edit('garment_type', e.target.value)} />
+              <label>What are you selling?</label>
+              <select value={a.covers || ''} onChange={(e) => edit('covers', e.target.value)}>
+                <option value="">Not sure</option>
+                {COVERS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+              <p className="tiny" style={{ margin: '4px 0 0' }}>Anything else the model wears is kept plain, so shoppers know it is not included.</p>
               <label>Colours</label>
               <input value={a.colours} onChange={(e) => edit('colours', e.target.value)} />
               <label>Exact printed text (logo / waistband / label)</label>

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { CATEGORIES } from '@/lib/config';
+import RulesCard from '@/components/RulesCard';
 import { useMe } from '@/components/useMe';
 
 export default function BrandPage() {
@@ -56,6 +57,7 @@ export default function BrandPage() {
         <button className="btn" style={{ marginTop: 16 }} disabled={busy}>{welcome ? 'Save and start' : 'Save'}</button>
         {msg && <div className="okmsg">{msg}</div>}
       </form>
+      {!welcome && <RulesCard />}
     </div>
   );
 }

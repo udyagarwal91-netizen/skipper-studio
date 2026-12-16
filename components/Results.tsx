@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import EditChat from './EditChat';
 import { refreshCredits } from './CreditBadge';
 
 export type Job = {
@@ -35,6 +36,8 @@ export function jobTiles(job: Job, extra?: (o: Output, i: number) => React.React
 }
 
 export function Tile({ job, output, i }: { job: Job; output?: Output; i?: number }) {
+  const [editing, setEditing] = useState(false);
+  const editable = output?.type === 'image' && ['photoshoot', 'pack', 'edit'].includes(job.kind);
   return (
     <div className="tile">
       <div className="media">
@@ -57,15 +60,17 @@ export function Tile({ job, output, i }: { job: Job; output?: Output; i?: number
         ) : null}
       </div>
       <div className="meta">
-        <span>{job.label}{typeof i === 'number' && i > 0 ? ` ${i + 1}` : ''}</span>
+        <span className="name">{job.label}{typeof i === 'number' && i > 0 ? ` ${i + 1}` : ''}</span>
         <QABadge o={output} />
         <span className="spacer" />
+        {editable && <button type="button" className="btn small" onClick={() => setEditing(true)}>Edit</button>}
         {output && (
           <a className="btn small ghost" href={output.url} target="_blank" rel="noreferrer" download>
             Download
           </a>
         )}
       </div>
+      {editing && output && <EditChat source={{ jobId: job.id, index: i || 0, url: output.url }} onClose={() => setEditing(false)} />}
     </div>
   );
 }

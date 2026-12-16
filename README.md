@@ -48,6 +48,7 @@ You need three accounts. Do the steps in this order.
 |---|---|---|
 | 1 photoshoot image | 1 credit (≈ ₹10 on Starter) | $0.04 ≈ ₹3.5 |
 | Marketplace pack (4 images) | 4 credits | ≈ ₹14 |
+| Image edit | 1 credit | $0.04 ≈ ₹3.50 |
 | 5 s reel | 5 credits | $0.21 ≈ ₹18 |
 | 10 s reel | 9 credits | $0.42 ≈ ₹36 |
 | 20 s reel (two 10 s clips, joined) | 20 credits | $0.84 ≈ ₹74 |
@@ -81,6 +82,9 @@ Optional settings: `QA_MIN_SCORE` (default 7) sets how strict the check is. `FAL
 - **Extra direction by voice:** speak in English on the photoshoot and reel pages (browser speech recognition, no cost; Chrome, Edge, Safari)
 - **Brand models:** create once (3 credits), reuse the same face everywhere
 - **Garment check panel:** AI-read details the customer can correct before generating
+- **Plain styling:** only the product carries its print; the rest of the outfit stays plain (e.g. a plain white bra with a printed panty). Set by "What are you selling?"
+- **Edit chat on every image:** type or speak a change (1 credit); the original is kept
+- **Memory:** customers save rules after an edit or on the Brand page; admins can turn common corrections into rules for everyone
 - **Quality score on every image**, with an automatic free retry
 - **My Library:** every result, downloadable; one tap to make a reel from an image
 - **Admin:** sign-ups, paying customers, credits sold, manual top-up

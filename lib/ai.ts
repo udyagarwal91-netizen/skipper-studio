@@ -22,7 +22,7 @@ function fidelity(a?: GarmentAnalysis | null, photos = 1) {
     ...(photos > 1
       ? [`The ${garmentRef(photos)} all show the same single garment from different angles. Use whichever photo matches the requested view, e.g. the back photo for a back view.`]
       : []),
-    `The garment must stay 100% identical to the ${garmentRef(photos)}: same colour, fabric texture and knit, print, logo, label and waistband text, stitching, trims, seams and cut. Do not redesign, recolour, add or remove any detail.`,
+    `The garment must stay 100% identical to the ${garmentRef(photos)}: same colour, fabric texture and knit, print, logo, label and waistband text, stitching, trims, seams and cut. Do not redesign, recolour, add or remove any detail. Keep every colour in a print as strong and contrasting as in the photo, with the same motif size and density.`,
   ];
   if (a?.description) lines.push(`Garment specification: ${a.description}`);
   if (a?.colours) lines.push(`Exact colours: ${a.colours}.`);
@@ -32,6 +32,46 @@ function fidelity(a?: GarmentAnalysis | null, photos = 1) {
     );
   if (a?.waistband) lines.push(`Waistband: ${a.waistband}.`);
   return lines.join(' ');
+}
+
+/** Which part of the body the product covers. Older garments have no `covers`, so fall back to the garment type. */
+function coverage(a?: GarmentAnalysis | null): string {
+  if (a?.covers) return a.covers;
+  const t = a?.garment_type || '';
+  if (/\b(set|combo|dress|saree|lehenga|suit|gown|jumpsuit|co-?ord)\b/i.test(t)) return 'full';
+  if (/\b(panty|panties|briefs?|trunks?|boxers?|hipster|shorts|pants?|trackpants?|joggers?|jeans|trousers?|leggings?|skirt|bottoms?)\b/i.test(t)) return 'bottom';
+  if (/\b(bra|bralette|camisole|vest|t-?shirt|tee|polo|shirt|top|kurta|kurti|jacket|hoodie|sweatshirt)\b/i.test(t)) return 'top';
+  return '';
+}
+
+/** What the model wears besides the product. Without this the AI invents matching pieces the brand does not sell. */
+export function stylingLine(category: string, a?: GarmentAnalysis | null): string {
+  const part = coverage(a);
+  const item = a?.garment_type || 'garment in the reference photos';
+  if (part === 'full') return `The product is the complete ${item}. Show all of its pieces and add no extra printed or matching clothing.`;
+  // White reads as "not included", unless the product itself is white
+  const plain = /\b(white|cream|ivory|off-?white)\b/i.test(a?.colours || '') ? 'solid skin-tone beige' : 'solid white';
+  let other = 'Everything else worn is plain, solid and neutral.';
+  if (category === 'innerwear-women' && part === 'bottom') other = `On top the model wears a simple, completely plain, ${plain}, full-coverage bra with no print, pattern, lace or logo.`;
+  else if (category === 'innerwear-women' && part === 'top') other = `Below, the model wears simple, completely plain, ${plain}, full-coverage briefs with no print, pattern, lace or logo.`;
+  else if (category === 'innerwear-men' && part === 'top') other = `Below, the model wears completely plain, ${plain} trunks with no print or logo.`;
+  else if (category === 'innerwear-men' && part === 'bottom') other = 'No other garment is worn.';
+  return `The ONLY product is the ${item}. ${other} No other clothing may copy the print, pattern or colour of the product, or look like part of a matching set.`;
+}
+
+const rulesLine = (rules?: string[]) => (rules?.length ? `Always follow these rules: ${rules.map((r) => r.replace(/[.\s]*$/, '.')).join(' ')}` : '');
+
+/** Edit of a finished photo: image 1 is the photo, the rest are the real garment. */
+export function editPrompt(instruction: string, a: GarmentAnalysis | null, photos: number) {
+  return [
+    `Edit the first reference image. Requested change: ${instruction}`,
+    'Change only what was requested. Keep the same person, face, body, pose, framing, background and lighting wherever the request does not mention them.',
+    photos
+      ? `The product being sold is the ${a?.garment_type || 'garment'} shown in the other ${photos > 1 ? `${photos} reference images` : 'reference image'}. It must match those photos exactly: same colours, print, text, trims and cut.${a?.logo_text ? ` Its printed text reads "${a.logo_text}", letter for letter.` : ''}`
+      : 'Keep the product garment exactly as it is.',
+    'Neutral, non-suggestive catalogue photo with the same or greater clothing coverage.',
+    QUALITY,
+  ].join(' ');
 }
 
 function brandLine(b?: Brand | null) {
@@ -68,7 +108,7 @@ export function validateLook(lookId: string, catId: string, saved?: SavedModel |
 
 export function photoshootPrompt(
   o: { look: string; pose: string; scene: string; category: string; direction?: string },
-  ctx: { brand?: Brand | null; garment?: GarmentAnalysis | null; saved?: SavedModel | null; photos?: number }
+  ctx: { brand?: Brand | null; garment?: GarmentAnalysis | null; saved?: SavedModel | null; photos?: number; rules?: string[] }
 ) {
   const pose = POSES.find((p) => p.id === o.pose) || POSES[0];
   const scene = SCENES.find((s) => s.id === o.scene) || SCENES[0];
@@ -81,7 +121,9 @@ export function photoshootPrompt(
     `Pose: ${poseText}.`,
     `Setting: ${scene.prompt}.`,
     categoryLine(o.category),
+    stylingLine(o.category, ctx.garment),
     brandLine(ctx.brand),
+    rulesLine(ctx.rules),
     o.direction ? `Art direction: ${o.direction}` : '',
     QUALITY,
   ]
@@ -92,7 +134,7 @@ export function photoshootPrompt(
 export function packPrompt(
   view: (typeof PACK_VIEWS)[number],
   o: { look: string; category: string },
-  ctx: { brand?: Brand | null; garment?: GarmentAnalysis | null; saved?: SavedModel | null; photos?: number }
+  ctx: { brand?: Brand | null; garment?: GarmentAnalysis | null; saved?: SavedModel | null; photos?: number; rules?: string[] }
 ) {
   const inner = !!CATEGORIES.find((c) => c.id === o.category)?.innerwear;
   const viewText = inner ? view.prompt.replace(/,?\s*full body/gi, '') : view.prompt;
@@ -102,7 +144,9 @@ export function packPrompt(
     `View: ${viewText}.`,
     'Plain seamless white background, even shadow-free studio lighting, garment centred, consistent framing, same model and lighting across the whole set.',
     categoryLine(o.category),
+    stylingLine(o.category, ctx.garment),
     brandLine(ctx.brand),
+    rulesLine(ctx.rules),
     QUALITY,
   ]
     .filter(Boolean)

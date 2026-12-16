@@ -10,7 +10,7 @@ const ERRORS: Record<string, string> = {
 };
 
 /** "Extra direction" box: type, or speak in English using the browser's own speech recognition (free). */
-export default function DirectionInput({ value, onChange, placeholder, max = 300 }: { value: string; onChange: (v: string) => void; placeholder?: string; max?: number }) {
+export default function DirectionInput({ value, onChange, placeholder, max = 300, label = 'Extra direction' }: { value: string; onChange: (v: string) => void; placeholder?: string; max?: number; label?: string }) {
   const rec = useRef<any>(null);
   const [supported, setSupported] = useState<boolean | null>(null);
   const [on, setOn] = useState(false);
@@ -50,7 +50,7 @@ export default function DirectionInput({ value, onChange, placeholder, max = 300
 
   return (
     <div>
-      <textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} maxLength={max} readOnly={on} aria-label="Extra direction" />
+      <textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} maxLength={max} readOnly={on} aria-label={label} />
       <div className="row" style={{ marginTop: 6 }}>
         {supported && (
           <button type="button" className={`btn small ${on ? 'accent' : 'ghost'}`} aria-pressed={on} onClick={toggle} disabled={!on && value.length >= max}>

@@ -2,14 +2,15 @@ import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { getUser } from '@/lib/auth';
 import { q, spend, grant, balance } from '@/lib/db';
-import { submit, photoshootPrompt, packPrompt, videoPrompt, validateLook, type Brand, type SavedModel } from '@/lib/ai';
+import { submit, editPrompt, photoshootPrompt, packPrompt, stylingLine, videoPrompt, validateLook, type Brand, type SavedModel } from '@/lib/ai';
 import { clipInput, startReel, type Reel } from '@/lib/reel';
-import { enhanceDirection, planReel, type GarmentAnalysis } from '@/lib/llm';
-import { ASPECTS, CATEGORIES, CREDITS, MODELS, PACK_VIEWS, POSES, VIDEO_MOTIONS } from '@/lib/config';
+import { rulesFor } from '@/lib/rules';
+import { enhanceDirection, isUnsafe, planReel, reviewEdit, type GarmentAnalysis } from '@/lib/llm';
+import { ASPECTS, CATEGORIES, CREDITS, MODELS, MODEL_LOOKS, PACK_VIEWS, POSES, VIDEO_MOTIONS } from '@/lib/config';
 
 export const maxDuration = 60;
 
-type Task = { label: string; endpoint: string; input: Record<string, unknown>; reel?: { prompts: [string, string]; images: string[] } };
+type Task = { label: string; endpoint: string; input: Record<string, unknown>; reel?: { prompts: [string, string]; images: string[] }; meta?: Record<string, unknown> };
 
 async function loadSavedModel(userId: number, look: string): Promise<SavedModel | null | 'missing'> {
   if (!look.startsWith('saved:')) return null;
@@ -46,7 +47,9 @@ export async function POST(req: Request) {
     garment = g.analysis;
     garmentId = g.id;
   }
-  if (!imageUrl) return NextResponse.json({ error: 'Upload a garment photo first.' }, { status: 400 });
+  let reply: Record<string, unknown> = {};
+  if (isUnsafe(String(body.extra || ''))) return NextResponse.json({ error: 'Please keep the direction suitable for a shopping catalogue.' }, { status: 400 });
+  if (!imageUrl && kind !== 'edit') return NextResponse.json({ error: 'Upload a garment photo first.' }, { status: 400 });
 
   let cost = 0;
   let reason = '';
@@ -63,7 +66,11 @@ export async function POST(req: Request) {
     if (!photos.length) photos = [imageUrl];
     const refs = saved ? [...photos, saved.image_url] : photos;
     const aspect = ASPECTS.find((a) => a.id === body.aspect) || ASPECTS[0];
-    const ctx = { brand, garment, saved, photos: photos.length };
+    const rules = await rulesFor(u.id, category);
+    const ctx = { brand, garment, saved, photos: photos.length, rules };
+    // Used by the quality check and by later edits of these images
+    const child = MODEL_LOOKS.find((m) => m.id === (saved ? saved.look : look))?.adult === false;
+    const meta = { category, child, rules, styling: stylingLine(category, garment) };
 
     if (kind === 'photoshoot') {
       const count = Math.min(4, Math.max(1, Number(body.count) || 1));
@@ -88,6 +95,7 @@ export async function POST(req: Request) {
             num_images: count,
             image_size: aspect.size,
           },
+          meta,
         });
     } else {
       cost = CREDITS.pack;
@@ -97,8 +105,48 @@ export async function POST(req: Request) {
           label: v.label,
           endpoint: MODELS.image,
           input: { prompt: packPrompt(v, { look, category }, ctx), image_urls: refs, num_images: 1, image_size: aspect.size },
+          meta,
         });
     }
+  } else if (kind === 'edit') {
+    const request = String(body.instruction || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!request) return NextResponse.json({ error: 'Say what should change.' }, { status: 400 });
+    const [src] = await q<any>("select * from jobs where id=$1 and user_id=$2 and status='done' and kind in ('photoshoot','pack','edit')", [String(body.jobId || ''), u.id]);
+    const out = src?.outputs?.[Number(body.index) || 0];
+    if (out?.type !== 'image') return NextResponse.json({ error: 'Image not found.' }, { status: 404 });
+    cost = CREDITS.edit;
+    reason = 'Image edit';
+    if ((await balance(u.id)) < cost) return NextResponse.json({ error: `Not enough credits. This needs ${cost} credit.` }, { status: 402 });
+    if (src.garment_id) {
+      const [g] = await q<any>('select id, image_url, extra_images, analysis from garments where id=$1 and user_id=$2', [src.garment_id, u.id]);
+      if (g) {
+        garmentId = g.id;
+        garment = g.analysis;
+        photos = [g.image_url, ...(g.extra_images || [])];
+      }
+    }
+    const category = String(src.meta?.category || garment?.category || '');
+    const child = src.meta?.child === true || category === 'kidswear' || /aged 8 to 11/.test(src.input?.prompt || '');
+    let review;
+    try {
+      review = await reviewEdit(request, { image: out.url, garment: garment?.garment_type || '', child });
+    } catch (e: any) {
+      console.error('edit review failed', e?.status, e?.message || e);
+      return NextResponse.json({ error: 'Could not read your request just now. Please try again.' }, { status: 502 });
+    }
+    if (!review.allowed) return NextResponse.json({ error: review.reason }, { status: 400 });
+    reply = { rule: review.rule, ruleCategory: review.everywhere ? null : category || null };
+    tasks.push({
+      label: `Edit: ${request.length > 40 ? request.slice(0, 39) + '…' : request}`,
+      endpoint: MODELS.image,
+      input: {
+        prompt: editPrompt(review.instruction, garment, photos.length),
+        image_urls: [out.url, ...photos],
+        num_images: 1,
+        ...(src.input?.image_size ? { image_size: src.input.image_size } : {}),
+      },
+      meta: { category, child, instruction: request, rule: review.rule, edit_of: src.id, view: src.meta?.view || src.label },
+    });
   } else if (kind === 'video') {
     const duration = (['10', '20'] as const).find((d) => d === String(body.duration)) || '5';
     const motion = VIDEO_MOTIONS.find((m) => m.id === body.motion) ? String(body.motion) : VIDEO_MOTIONS[0].id;
@@ -143,9 +191,9 @@ export async function POST(req: Request) {
         input = { ...t.input, reel: started.reel };
       } else requestId = await submit(t.endpoint, t.input);
       await q(
-        `insert into jobs (id, user_id, batch_id, kind, label, endpoint, request_id, status, input, cost, garment_id)
-         values ($1,$2,$3,$4,$5,$6,$7,'pending',$8::jsonb,$9,$10)`,
-        [id, u.id, batchId, kind, t.label, t.endpoint, requestId, JSON.stringify(input), cost / tasks.length, garmentId]
+        `insert into jobs (id, user_id, batch_id, kind, label, endpoint, request_id, status, input, cost, garment_id, meta)
+         values ($1,$2,$3,$4,$5,$6,$7,'pending',$8::jsonb,$9,$10,$11::jsonb)`,
+        [id, u.id, batchId, kind, t.label, t.endpoint, requestId, JSON.stringify(input), cost / tasks.length, garmentId, t.meta ? JSON.stringify(t.meta) : null]
       );
       ids.push(id);
     } catch (e: any) {
@@ -155,5 +203,5 @@ export async function POST(req: Request) {
   }
   if (failed) await grant(u.id, (cost / tasks.length) * failed, 'Refund: could not start job');
   if (!ids.length) return NextResponse.json({ error: 'The AI service is not responding. Your credits were refunded.' }, { status: 502 });
-  return NextResponse.json({ ok: true, batchId, ids, cost });
+  return NextResponse.json({ ok: true, batchId, ids, cost, ...reply });
 }

@@ -17,6 +17,7 @@ type Job = {
   request_id: string;
   status: string;
   input: any;
+  meta: any;
   outputs: Output[] | null;
   cost: number;
   error: string | null;
@@ -112,7 +113,7 @@ async function refresh(j: Job) {
   const prev = job.outputs || [];
 
   // Photos of a garment get a quality check; reels and model portraits do not
-  const checkable = (job.kind === 'photoshoot' || job.kind === 'pack') && job.garment_id;
+  const checkable = (job.kind === 'photoshoot' || job.kind === 'pack' || job.kind === 'edit') && job.garment_id;
   if (!checkable) {
     await q("update jobs set status='done', outputs=$2::jsonb, updated_at=now() where id=$1", [job.id, JSON.stringify([...prev, ...outs])]);
     return;
@@ -120,9 +121,12 @@ async function refresh(j: Job) {
 
   const [g] = await q<{ image_url: string; extra_images: string[] | null; analysis: GarmentAnalysis }>('select image_url, extra_images, analysis from garments where id=$1', [job.garment_id]);
   const photos = g ? [g.image_url, ...(g.extra_images || [])] : [];
+  // An edit is judged on the requested change, not on the outfit and rules it may deliberately override
+  const m = job.meta || {};
+  const qa = { view: m.view || job.label, styling: m.styling, rules: m.rules, instruction: m.instruction };
   const firstRound = (job.retries || 0) === 0;
   const checked: Output[] = await Promise.all(
-    outs.map(async (o) => ({ ...o, retried: !firstRound, qa: await qualityCheck(photos, o.url, g?.analysis || null, QA_MIN_SCORE, job.label) }))
+    outs.map(async (o) => ({ ...o, retried: !firstRound, qa: await qualityCheck(photos, o.url, g?.analysis || null, QA_MIN_SCORE, qa) }))
   );
   const passed = checked.filter((o) => o.qa?.ok);
   const failedOuts = checked.filter((o) => !o.qa?.ok);
@@ -130,7 +134,9 @@ async function refresh(j: Job) {
   if (failedOuts.length && firstRound) {
     // One free retry for the images that failed, with a new seed
     try {
-      const input = { ...job.input, num_images: failedOuts.length, seed: Math.floor(Math.random() * 1e9) };
+      const issues = [...new Set(failedOuts.map((o) => o.qa?.issues).filter(Boolean))].join('; ').slice(0, 400);
+      const prompt = issues ? `${job.input.prompt} A previous attempt was rejected for these problems, avoid them: ${issues}` : job.input.prompt;
+      const input = { ...job.input, prompt, num_images: failedOuts.length, seed: Math.floor(Math.random() * 1e9) };
       const requestId = await submit(job.endpoint, input);
       await q("update jobs set status='pending', request_id=$2, input=$3::jsonb, outputs=$4::jsonb, retries=1, updated_at=now() where id=$1", [
         job.id,

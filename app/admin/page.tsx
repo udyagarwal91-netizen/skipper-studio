@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import Logo from '@/components/Logo';
 import AdminTable from '@/components/AdminTable';
+import RulesCard from '@/components/RulesCard';
 import { getUser, isAdmin } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +24,7 @@ export default async function Admin() {
         <h2>Customers and credits</h2>
         <p className="muted small">When a customer pays by UPI, find them here and add their credits. Use a negative number to correct a mistake.</p>
         <AdminTable />
+        <RulesCard admin />
       </div>
     </>
   );
