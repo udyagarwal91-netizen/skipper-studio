@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify } from 'jose';
+import { AsyncLocalStorage } from 'async_hooks';
 import { cookies } from 'next/headers';
 import { q } from './db';
 
@@ -31,7 +32,13 @@ export async function clearSession() {
   (await cookies()).delete(COOKIE);
 }
 
+// Lets the connector (app/api/mcp) reuse the normal API routes for the account its key belongs to
+const acting = new AsyncLocalStorage<User>();
+export const runAs = <T>(user: User, fn: () => Promise<T>) => acting.run(user, fn);
+
 export async function getUser(): Promise<User | null> {
+  const as = acting.getStore();
+  if (as) return as;
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   try {

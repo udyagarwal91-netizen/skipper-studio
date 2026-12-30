@@ -114,6 +114,13 @@ const SCHEMA = [
     category text,
     created_at timestamptz default now()
   )`,
+  // One private connector key per account. Only a hash is kept, so the link cannot be read back from the database
+  `create table if not exists connect_keys (
+    user_id int primary key references users(id),
+    key_hash text unique not null,
+    created_at timestamptz default now(),
+    used_at timestamptz
+  )`,
   // Repair rows saved double-encoded (a JSON string holding JSON) before the serializer fix above
   `update jobs set outputs = (outputs #>> '{}')::jsonb where jsonb_typeof(outputs) = 'string'`,
   `update jobs set input = (input #>> '{}')::jsonb where jsonb_typeof(input) = 'string'`,

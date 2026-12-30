@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { CATEGORIES } from '@/lib/config';
+import ConnectCard from '@/components/ConnectCard';
 import RulesCard from '@/components/RulesCard';
 import { useMe } from '@/components/useMe';
 
@@ -58,6 +59,7 @@ export default function BrandPage() {
         {msg && <div className="okmsg">{msg}</div>}
       </form>
       {!welcome && <RulesCard />}
+      {!welcome && <ConnectCard />}
     </div>
   );
 }
